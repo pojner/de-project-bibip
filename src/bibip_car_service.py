@@ -13,6 +13,8 @@ class CarService:
         self.models_index_path = os.path.join(root_directory_path, "models_index.txt")
         self.cars_path = os.path.join(root_directory_path, "cars.txt")
         self.cars_index_path = os.path.join(root_directory_path, "cars_index.txt")
+        self.sales_path = os.path.join(root_directory_path, "sales.txt")
+        self.sales_index_path = os.path.join(root_directory_path, "sales_index.txt")
 
     def _append(self, data_path: str, index_path: str, obj) -> None:
         record = obj.model_dump(mode="json")
@@ -42,6 +44,23 @@ class CarService:
             for key, number in entries:
                 f.write(f"{key};{number}\n")
 
+    def _find_line(self, index_path: str, key: str) -> int | None:
+        for k, number in self._read_index(index_path):
+            if k == key:
+                return number
+        return None
+
+    def _read_record(self, data_path: str, line_number: int) -> dict:
+        with open(data_path, "r", newline="\n", encoding="utf-8") as f:
+            f.seek(line_number * (RECORD_LEN + 1))
+            text = f.read(RECORD_LEN)
+            return json.loads(text)
+
+    def _write_record(self, data_path: str, line_number: int, record: dict) -> None:
+        with open(data_path, "r+", newline="\n", encoding="utf-8") as f:
+            f.seek(line_number * (RECORD_LEN + 1))
+            f.write(json.dumps(record).ljust(RECORD_LEN) + "\n")
+
     # Задание 1. Сохранение автомобилей и моделей
     def add_model(self, model: Model) -> Model:
         self._append(self.models_path, self.models_index_path, model)
@@ -54,15 +73,49 @@ class CarService:
 
     # Задание 2. Сохранение продаж.
     def sell_car(self, sale: Sale) -> Car:
-        raise NotImplementedError
+        self._append(self.sales_path, self.sales_index_path, sale)
+        line_number = self._find_line(self.cars_index_path, sale.car_vin)
+        record = self._read_record(self.cars_path, line_number)
+        record["status"] = "sold"
+        self._write_record(self.cars_path, line_number, record)
+        return Car.model_validate(record)
 
     # Задание 3. Доступные к продаже
     def get_cars(self, status: CarStatus) -> list[Car]:
-        raise NotImplementedError
+        count = os.path.getsize(self.cars_path) // (RECORD_LEN + 1)
+        result = []
+        for n in range(count):
+            record = self._read_record(self.cars_path, n)
+            if record["status"] == status:
+                result.append(Car.model_validate(record))
+        final_result = sorted(result, key=lambda car: car.vin)
+        return final_result
 
     # Задание 4. Детальная информация
     def get_car_info(self, vin: str) -> CarFullInfo | None:
-        raise NotImplementedError
+        car_line = self._find_line(self.cars_index_path, vin)
+        if car_line is None:
+            return None
+        car = self._read_record(self.cars_path, car_line)
+        model_line = self._find_line(self.models_index_path, str(car["model"]))
+        model = self._read_record(self.models_path, model_line)
+        sales_date = None
+        sales_cost = None
+        if car["status"] == "sold":
+            sale_line = self._find_line(self.sales_index_path, vin)
+            sale = self._read_record(self.sales_path, sale_line)
+            sales_date = sale["sales_date"]
+            sales_cost = sale["cost"]
+        return CarFullInfo(
+            vin=car["vin"],
+            car_model_name=model["name"],
+            car_model_brand=model["brand"],
+            price=car["price"],
+            date_start=car["date_start"],
+            status=car["status"],
+            sales_date=sales_date,
+            sales_cost=sales_cost,
+        )
 
     # Задание 5. Обновление ключевого поля
     def update_vin(self, vin: str, new_vin: str) -> Car:
