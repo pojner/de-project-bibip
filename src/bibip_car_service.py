@@ -119,7 +119,15 @@ class CarService:
 
     # Задание 5. Обновление ключевого поля
     def update_vin(self, vin: str, new_vin: str) -> Car:
-        raise NotImplementedError
+        line_number = self._find_line(self.cars_index_path, vin)
+        record = self._read_record(self.cars_path, line_number)
+        record["vin"] = new_vin
+        self._write_record(self.cars_path, line_number, record)
+        entries = self._read_index(self.cars_index_path)
+        entries = [(k, n) for k, n in entries if k != vin]
+        entries.append((new_vin, line_number))
+        self._write_index(self.cars_index_path, entries)
+        return Car.model_validate(record)
 
     # Задание 6. Удаление продажи
     def revert_sale(self, sales_number: str) -> Car:
